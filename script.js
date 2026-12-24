@@ -114,14 +114,28 @@ function render(){const k=NAV[location.hash.slice(1)]?location.hash.slice(1):'da
 async function load(){const r=await Promise.all(Object.keys(M).map(t=>db.from(t).select('*').order('created_at',{ascending:false})));
  const p=await db.from('profiles').select('*').eq('id',user.id).maybeSingle();const bad=[...r,p].find(x=>x.error);if(bad)toast('Erro ao carregar: '+bad.error.message);
  Object.keys(M).forEach((t,i)=>D[t]=r[i].data||[]);P=p.data||{};render()}
-function login(){app.innerHTML=`<div class="box"><h1>Painel DJ</h1><form id="lg">${inputs([['email','E-mail','email','',1],['password','Senha (mínimo 6)','password','',1]])}<button class="p">Entrar</button><button type="button" id="up">Criar conta</button></form></div>`;
- const go=async up=>{const f=$('#lg');if(!f.reportValidity())return;const v=values(f),{data,error}=up?await db.auth.signUp(v):await db.auth.signInWithPassword(v);if(error)return toast(error.message);if(!data.session)return toast('Confirme o e-mail e depois entre');user=data.user;load()};
- $('#lg').onsubmit=e=>{e.preventDefault();go()};$('#up').onclick=()=>go(1)}
+const AUTH_ERR={invalid_credentials:'E-mail ou senha incorretos. Se ainda não tem conta, toque em Criar conta.',email_not_confirmed:'Seu e-mail ainda não foi confirmado. Abra o link que enviamos (veja também o spam).',user_already_exists:'Este e-mail já tem conta. Toque em Entrar.',weak_password:'Senha fraca. Use pelo menos 6 caracteres, com letras e números.',over_email_send_rate_limit:'Limite de e-mails atingido. Aguarde cerca de 1 hora.',over_request_rate_limit:'Muitas tentativas. Aguarde alguns minutos.',signup_disabled:'O cadastro está desativado no Supabase.',email_address_invalid:'E-mail inválido.',otp_expired:'O link de confirmação expirou ou já foi usado. Tente entrar ou crie a conta de novo.'};
+const authMsg=e=>AUTH_ERR[e.code]||(/invalid login/i.test(e.message)?AUTH_ERR.invalid_credentials:/fetch|network/i.test(e.message)?'Sem conexão com o Supabase. Verifique a internet e o config.js.':'Erro: '+e.message);
+function login(first=''){app.innerHTML=`<div class="box"><h1>Painel DJ</h1><form id="lg" novalidate>${inputs([['email','E-mail','email','',1],['password','Senha (mínimo 6)','password','',1]])}<button class="p">Entrar</button><button type="button" id="up">Criar conta</button><p id="msg" role="status" aria-live="polite"></p><button type="button" id="again" hidden>Reenviar e-mail de confirmação</button></form></div>`;
+ const f=$('#lg'),say=(t,ok)=>{$('#msg').textContent=t;$('#msg').style.color=ok?'#22c55e':'#ff6b73'},redirect=location.origin+location.pathname;
+ const busy=v=>f.querySelectorAll('button').forEach(x=>x.disabled=v);say(first);
+ const run=async action=>{const email=f.email.value.trim(),password=f.password.value;
+  if(!/^\S+@\S+\.\S+$/.test(email))return say('Digite um e-mail válido.');
+  if(action!=='again'&&password.length<6)return say('A senha precisa ter pelo menos 6 caracteres.');
+  busy(true);say('Aguarde…',true);
+  try{const{data,error}=action==='up'?await db.auth.signUp({email,password,options:{emailRedirectTo:redirect}}):action==='again'?await db.auth.resend({type:'signup',email,options:{emailRedirectTo:redirect}}):await db.auth.signInWithPassword({email,password});
+   if(error){$('#again').hidden=error.code!=='email_not_confirmed';return say(authMsg(error))}
+   if(action==='again')return say('Se houver cadastro pendente, o e-mail foi reenviado.',true);
+   if(data.session){user=data.session.user;say('Tudo certo. Entrando…',true);return await load()}
+   if(data.user?.identities?.length===0)return say(AUTH_ERR.user_already_exists);
+   $('#again').hidden=false;say('Conta criada! Abra o link enviado ao seu e-mail e depois toque em Entrar.',true)
+  }catch(e){say(authMsg(e))}finally{busy(false)}};
+ f.onsubmit=e=>{e.preventDefault();run('in')};$('#up').onclick=()=>run('up');$('#again').onclick=()=>run('again')}
 async function publicPage(id){const{data:p}=await db.from('profiles').select('*').eq('id',id).maybeSingle();if(!p)return app.innerHTML='<div class="box">Página não encontrada.</div>';
  const links=String(p.media||'').split('\n').map(s=>s.trim()).filter(s=>/^https?:\/\//.test(s));
  app.innerHTML=`<div class="box">${p.photo_url?`<img src="${esc(p.photo_url)}" alt="">`:''}<h1>${esc(p.name)}</h1><p>${esc(p.bio)}</p>${p.services?card('Serviços',esc(p.services)):''}${p.event_types?card('Eventos atendidos',esc(p.event_types)):''}${links.length?card('Fotos e vídeos',links.map((l,i)=>`<p><a class="btn" target="_blank" rel="noopener" href="${esc(l)}">Ver mídia ${i+1}</a></p>`).join('')):''}${p.whatsapp?`<a class="btn card" target="_blank" href="${esc(wa(p.whatsapp,'Olá! Quero um orçamento.'))}">Chamar no WhatsApp</a>`:''}${card('Solicitar orçamento',`<form id="rq">${inputs(M.requests.f)}<button class="p">Solicitar orçamento</button></form>`)}</div>`;
  $('#rq').onsubmit=async e=>{e.preventDefault();const{error}=await db.from('requests').insert({...values(e.target),user_id:id});error?toast('Não foi possível enviar. Tente de novo.'):(e.target.reset(),toast('Pedido enviado'))}}
 (async()=>{if(!SUPABASE_URL.startsWith('http'))return app.innerHTML='<div class="box"><h1>Falta conectar o Supabase</h1><p>Edite o arquivo config.js com a URL e a chave anon. Veja o LEIA-ME.</p></div>';
- db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);const dj=new URLSearchParams(location.search).get('dj');if(dj)return publicPage(dj);
- onhashchange=()=>{q='';user&&render()};const{data}=await db.auth.getSession();if(data.session){user=data.session.user;load()}else login()})();
+ const back=new URLSearchParams(location.hash.slice(1)).get('error_code');db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);const dj=new URLSearchParams(location.search).get('dj');if(dj)return publicPage(dj);
+ onhashchange=()=>{q='';user&&render()};const{data}=await db.auth.getSession();if(data.session){user=data.session.user;load()}else login(back?AUTH_ERR[back]||'Não foi possível confirmar o e-mail.':'')})();
 if('serviceWorker'in navigator)navigator.serviceWorker.register('service-worker.js');
