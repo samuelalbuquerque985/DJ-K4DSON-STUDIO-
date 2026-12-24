@@ -43,3 +43,4 @@ nav{background:#14012af2}dialog{background:#22063f}input,select,textarea,button{
 dialog{margin:auto}
 .hello{display:flex;gap:14px;align-items:center;min-width:0}.foto{width:76px;height:76px;flex:none;border-radius:50%;padding:3px;background:linear-gradient(135deg,#ff4d8d,#8b5cf6,#22d3ee);cursor:pointer}.foto img,.foto span{width:100%;height:100%;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#22063f;color:var(--tx);font-size:12px}
 @media(max-width:900px){.hello{order:2;flex-basis:100%}.menu{margin-right:auto}}
+.marca{width:36px;height:36px;border-radius:10px;vertical-align:middle;margin-right:10px}.marca.g{width:120px;height:120px;border-radius:26px;margin:24px auto 0;display:block}
